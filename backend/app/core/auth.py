@@ -54,7 +54,7 @@ def signup(body: Credentials):
     if len(body.password) < 8:
         raise HTTPException(400, "Password must be at least 8 characters.")
     if not body.accepted_terms:
-        raise HTTPException(400, "Please accept the terms and the health-data consent to create an account.")
+        raise HTTPException(400, "You must accept the terms of service.")
     try:
         user = db.create_user(email, _hash_password(body.password), TERMS_VERSION)
     except sqlite3.IntegrityError:
