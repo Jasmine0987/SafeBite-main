@@ -12,6 +12,7 @@ import uuid
 
 import pytest
 
+import app.main as main_module
 from app.main import compute_verdict, MIN_OCR_ALNUM_CHARS
 
 
@@ -162,6 +163,33 @@ def test_search_swaps_by_craving_query_returns_results(auth):
     assert response.status_code == 200
     body = response.json()
     assert body["results"]
+
+
+def test_search_swaps_uses_vae_to_reorder_results(auth, monkeypatch):
+    engine_results = [
+        {"id": "sw1", "name": "One", "allergens": []},
+        {"id": "sw2", "name": "Two", "allergens": []},
+        {"id": "sw3", "name": "Three", "allergens": []},
+    ]
+    monkeypatch.setattr(
+        main_module.craving_engine,
+        "search",
+        lambda *args, **kwargs: {"results": engine_results},
+    )
+
+    def reverse_vae_order(query_vec, limit):
+        assert query_vec.shape == (8,)
+        assert limit == 3
+        return [{"id": item_id} for item_id in ["sw3", "sw2", "sw1"]]
+
+    monkeypatch.setattr(main_module, "rank_swaps_vae", reverse_vae_order)
+
+    reranked = auth.get(
+        "/api/swaps",
+        params={"q": "something crunchy and salty"},
+    ).json()["results"]
+
+    assert [item["id"] for item in reranked] == ["sw3", "sw2", "sw1"]
 
 
 def test_search_swaps_requires_query_param(auth):

@@ -48,6 +48,7 @@ from app.ai.craving_vae import (
     rank_swaps_vae,
 )
 from app.ai import craving_engine
+from PIL import Image
 
 # ---------------------------------------------------------------
 # Startup / shutdown
@@ -221,10 +222,20 @@ async def scan_label(file: UploadFile = File(...), product_name: Optional[str] =
     if len(image_bytes) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, f"Image too large (limit {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).")
 
-    cropped = detect_panel(image_bytes)           # YOLOv8 product detector (falls back to full image)
+    try:
+        pil_image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        cropped_pil = detect_panel(pil_image)
+
+        crop_buffer = io.BytesIO()
+        cropped_pil.save(crop_buffer, format="PNG")
+        cropped = crop_buffer.getvalue()
+    except (OSError, ValueError):
+        cropped = image_bytes
+        cropped_pil = None
+
     logger.info(
         "YOLO detector: %s (input %d bytes, output %d bytes)",
-        "fell back to full image" if cropped == image_bytes else "cropped to detected product",
+        "fell back to full image" if cropped_pil is None or cropped_pil is pil_image else "cropped to detected product",
         len(image_bytes), len(cropped),
     )
     ocr_text = run_ocr(cropped)
@@ -294,24 +305,46 @@ def get_ingredient(ingredient_id: str):
         "whyForYou": ing["whyForYouTemplate"],
     }
 
+def _rerank_with_vae(response: dict, query_vec) -> dict:
+    by_id = {item["id"]: item for item in response["results"]}
+    vae_order = rank_swaps_vae(query_vec, limit=len(by_id))
+
+    response["results"] = [
+        by_id[item["id"]]
+        for item in vae_order
+        if item["id"] in by_id
+    ]
+    return response
 
 @app.get("/api/swaps/{scan_id}")
 def get_swaps_for_scan(scan_id: str, user: dict = Depends(current_user)):
     scan = db.get_scan(scan_id, user["id"])
     if not scan:
         raise HTTPException(404, "Scan not found")
-    # Build a craving-signature query vector from the flagged ingredient(s)
-    # and product name, then rank via the trained VAE's latent space
-    # instead of the old tag-overlap heuristic.
-    text_source = " ".join([ing["name"] for ing in scan["flaggedIngredients"]] + [scan["productName"]])
-    query_vec = flagged_item_to_vector(text_source)
-    return craving_engine.search(scan["productName"], db.get_profile(user["id"])["allergens"], _prefs(user))
 
+    text_source = " ".join(
+        [ing["name"] for ing in scan["flaggedIngredients"]]
+        + [scan["productName"]]
+    )
+    query_vec = flagged_item_to_vector(text_source)
+
+    response = craving_engine.search(
+        scan["productName"],
+        db.get_profile(user["id"])["allergens"],
+        _prefs(user),
+    )
+    return _rerank_with_vae(response, query_vec)
 
 @app.get("/api/swaps")
 def search_swaps(q: str, user: dict = Depends(current_user)):
-    return craving_engine.search(q, db.get_profile(user["id"])["allergens"], _prefs(user))
+    query_vec = craving_text_to_vector(q)
 
+    response = craving_engine.search(
+        q,
+        db.get_profile(user["id"])["allergens"],
+        _prefs(user),
+    )
+    return _rerank_with_vae(response, query_vec)
 
 @app.get("/api/profile")
 def get_profile(user: dict = Depends(current_user)):
