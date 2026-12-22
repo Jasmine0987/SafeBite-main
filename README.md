@@ -69,8 +69,8 @@ flowchart TB
     end
 
     subgraph DET["🔍 DETECTION & RECOGNITION"]
-        Y["detect_panel()<br/>YOLO · stub"]
-        O["run_ocr()<br/>pytesseract → CNN/CRNN"]
+        Y["detect_panel()<br/>YOLOv8 panel detection"]
+        O["run_ocr()<br/>Tesseract OCR"]
     end
 
     subgraph SAFE["🛡️ DETERMINISTIC SAFETY · no ML"]
@@ -340,8 +340,8 @@ erDiagram
 <summary><b>📸 Scanning</b></summary>
 
 - Camera capture / photo upload on `scan.html`
-- YOLO-based ingredient-panel detector (architected, stubbed today)
-- OCR via pytesseract now, CNN/CRNN model planned
+- **YOLOv8** detects and crops the ingredient panel before OCR, with a full-image fallback
+- **Tesseract OCR** extracts ingredient text through `pytesseract`
 - Scan history persisted in SQLite and browsable on `history.html`
 - Product name attached to each scan
 
@@ -382,6 +382,17 @@ erDiagram
 
 ---
 
+## 🔌 Integrated Technology
+
+| Component | Integration |
+|---|---|
+| **YOLOv8** | Detects the food-label panel and crops it before text extraction. The scan pipeline falls back to the full image when no panel is detected or YOLO is unavailable. |
+| **VAE** | Uses a trained latent-space model to rank safe-food alternatives by the craving signature's sensory attributes. |
+| **OCR** | Uses Tesseract through `pytesseract` to extract ingredient text from the detected panel or full image. |
+| **FastAPI** | Provides the backend API, upload handling, scan processing, verdict generation, history, profile, and recommendation routes. |
+
+---
+
 ## 🧠 Model Zoo
 
 Each model is tied to a taught module, and each is benchmarked against the non-learned thing it replaces.
@@ -390,8 +401,8 @@ Each model is tied to a taught module, and each is benchmarked against the non-l
 |---|:---:|---|:---:|
 | **Craving VAE** (numpy: encoder, reparameterisation, decoder, recon + KL loss) | M6 | Hand-weighted tag overlap | ✅ Trained |
 | **LLM explainer** (Ollama `llama3.2` via LangChain) | · | Prompted cloud-LLM calls | ✅ Running |
-| **Label OCR** (CNN/CRNN + BiLSTM + CTC) | M3 | Tesseract | 🔧 Planned, pytesseract placeholder |
-| **Panel detector** (YOLOv8) | M5 | Manual cropping | 🔧 Planned, stub |
+| **Label OCR** (Tesseract through pytesseract) | M3 | Manual text extraction | ✅ Integrated |
+| **Panel detector** (YOLOv8) | M5 | Manual cropping | ✅ Integrated |
 | **Attention captioner + LSTM decoder** | M4 / M5 | Prompted explanations | 🔧 Planned |
 | **Scan-history BiLSTM** | M4 | Nothing (new proactive nudge) | 🔧 Planned |
 | **Conditional GAN** (label-image augmentation) | M6 | Small dataset | 🔧 Planned |
@@ -514,7 +525,7 @@ safebite/
 │
 └── backend/
     ├── app/
-    │   ├── main.py              # routes, OCR, detector stub, verdict engine
+    │   ├── main.py              # FastAPI routes, OCR, verdict engine
     │   ├── api/explain_routes.py
     │   ├── ai/
     │   │   ├── craving_vae.py   # 🧠 trained VAE + swap catalog
@@ -612,8 +623,10 @@ pytest
 | Craving VAE ranking with allergen exclusion | ✅ Trained |
 | LLM explanations + persistent cache | ✅ Working (needs Ollama) |
 | SQLite persistence for scans & profile | ✅ Working |
-| Custom CNN/CRNN OCR | 🔧 pytesseract placeholder |
-| YOLO panel detector | 🔧 `detect_panel()` returns the whole image |
+| YOLOv8 panel detection + cropping | ✅ Integrated |
+| Tesseract OCR ingredient extraction | ✅ Integrated |
+| FastAPI backend + scan processing | ✅ Integrated |
+| Custom CNN/CRNN OCR | 🔧 Planned |
 | Attention captioner / LSTM decoder | 🔧 Not built |
 | Scan-history BiLSTM nudges | 🔧 Not built |
 | Conditional GAN augmentation | 🔧 Not built |
@@ -669,6 +682,22 @@ What none of them do is ground a substitution in **structured sensory attributes
 ## 📚 References
 
 Open Food Facts · USDA FoodData Central · FDA FALCPA · FARE · EU FIC Regulation · YOLOv8 (Ultralytics) · CS Girlies Annual Hackathon (original SafeBite spec)
+
+---
+
+## Application Screenshots
+
+### Dashboard
+![SafeBite Dashboard](docs/images/dashboard.png)
+
+### Food Label Scanning
+![Food Scanning](docs/images/scan.png)
+
+### Allergen Detection Results
+![Scan Verdict](docs/images/verdict.png)
+
+### Safe Food Alternatives
+![Recommendations](docs/images/recommendation.png)
 
 ---
 
